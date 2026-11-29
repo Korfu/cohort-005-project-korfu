@@ -40,6 +40,60 @@ describe("toFeedRow", () => {
     });
   });
 
+  it("builds a Discussion Question row from the trigger data", () => {
+    const row = toFeedRow(
+      entry({
+        workflow: NotificationWorkflow.DiscussionQuestion,
+        data: {
+          actorName: "Sam Student",
+          subjectTitle: "Closures",
+          detail: "What is a closure?",
+          url: "/courses/js/lessons/3",
+        },
+      }),
+      NOW
+    );
+
+    expect(row).toEqual({
+      id: "msg_1",
+      icon: FeedRowIcon.DiscussionQuestion,
+      actor: "Sam Student",
+      action: "asked a question in",
+      subject: "Closures",
+      detail: "What is a closure?",
+      url: "/courses/js/lessons/3",
+      time: "5m ago",
+      unread: true,
+    });
+  });
+
+  it("builds an Open Refund Request row with the amount and reason", () => {
+    const row = toFeedRow(
+      entry({
+        workflow: NotificationWorkflow.RefundRequestOpened,
+        data: {
+          actorName: "Sam Buyer",
+          subjectTitle: "React Basics",
+          detail: "$79.00 · Too basic for me.",
+          url: "/admin/refunds",
+        },
+      }),
+      NOW
+    );
+
+    expect(row).toEqual({
+      id: "msg_1",
+      icon: FeedRowIcon.OpenRefundRequest,
+      actor: "Sam Buyer",
+      action: "asked for a refund on",
+      subject: "React Basics",
+      detail: "$79.00 · Too basic for me.",
+      url: "/admin/refunds",
+      time: "5m ago",
+      unread: true,
+    });
+  });
+
   it("builds a Seat claimed row from the trigger data", () => {
     const row = toFeedRow(
       entry({
@@ -54,13 +108,16 @@ describe("toFeedRow", () => {
       NOW
     );
 
-    expect(row).toMatchObject({
+    expect(row).toEqual({
+      id: "msg_1",
       icon: FeedRowIcon.SeatClaimed,
       actor: "Sam Student",
       action: "claimed a Seat on",
       subject: "React Basics",
       detail: "2 Seats left",
       url: "/team",
+      time: "5m ago",
+      unread: true,
     });
   });
 

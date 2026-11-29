@@ -46,9 +46,17 @@ export type FeedRow = {
 type RowCopy = { icon: FeedRowIcon; action: string };
 
 const ROW_COPY: Partial<Record<NotificationWorkflow, RowCopy>> = {
+  [NotificationWorkflow.RefundRequestOpened]: {
+    icon: FeedRowIcon.OpenRefundRequest,
+    action: "asked for a refund on",
+  },
   [NotificationWorkflow.DiscussionReply]: {
     icon: FeedRowIcon.DiscussionReply,
     action: "replied to your question in",
+  },
+  [NotificationWorkflow.DiscussionQuestion]: {
+    icon: FeedRowIcon.DiscussionQuestion,
+    action: "asked a question in",
   },
   [NotificationWorkflow.SeatClaimed]: {
     icon: FeedRowIcon.SeatClaimed,

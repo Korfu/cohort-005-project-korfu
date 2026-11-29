@@ -158,3 +158,81 @@ describe("postComment: Discussion Reply", () => {
     ).toThrow("Replies can only be one level deep");
   });
 });
+
+describe("postComment: Discussion Question", () => {
+  it("notifies the course's Instructor", () => {
+    const { comment, notifications } = postComment(
+      db,
+      base.user.id,
+      lessonId,
+      null,
+      "  What is a closure?  "
+    );
+
+    expect(notifications).toEqual([
+      {
+        workflow: NotificationWorkflow.DiscussionQuestion,
+        recipientUserIds: [base.instructor.id],
+        actorUserId: base.user.id,
+        idempotencyKey: `discussion-question:${comment.id}`,
+        data: {
+          actorName: "Test User",
+          subjectTitle: "Closures",
+          detail: "What is a closure?",
+          url: `/courses/test-course/lessons/${lessonId}`,
+        },
+      },
+    ]);
+  });
+
+  it("produces no Notification when the Instructor asks on their own course", () => {
+    const { notifications } = postComment(
+      db,
+      base.instructor.id,
+      lessonId,
+      null,
+      "Any questions so far?"
+    );
+
+    expect(notifications).toEqual([]);
+  });
+
+  it("notifies the Instructor when a Platform Admin asks", () => {
+    const admin = db
+      .insert(schema.users)
+      .values({
+        name: "Pat Admin",
+        email: "pat.admin@example.com",
+        role: UserRole.Admin,
+      })
+      .returning()
+      .get();
+
+    const { notifications } = postComment(
+      db,
+      admin.id,
+      lessonId,
+      null,
+      "Is this lesson up to date?"
+    );
+
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0].workflow).toBe(
+      NotificationWorkflow.DiscussionQuestion
+    );
+    expect(notifications[0].recipientUserIds).toEqual([base.instructor.id]);
+    expect(notifications[0].data.actorName).toBe("Pat Admin");
+  });
+
+  it("shortens a long question to a snippet", () => {
+    const { notifications } = postComment(
+      db,
+      base.user.id,
+      lessonId,
+      null,
+      `${"word ".repeat(60)}end`
+    );
+
+    expect(notifications[0].data.detail?.endsWith("word…")).toBe(true);
+  });
+});

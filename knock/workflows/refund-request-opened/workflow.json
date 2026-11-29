@@ -1,0 +1,22 @@
+{
+  "name": "Refund request opened",
+  "description": "A buyer raised a Refund Request. Sent to every Platform Admin except the buyer. Can't be muted.",
+  "categories": [
+    "open-refund-requests"
+  ],
+  "steps": [
+    {
+      "ref": "in_app_feed_1",
+      "type": "channel",
+      "channel_key": "knock",
+      "template": {
+        "markdown_body": "**{{ actorName }}** asked for a refund on **{{ subjectTitle }}**: {{ detail }}",
+        "action_url": "{{ url }}"
+      },
+      "channel_type": "in_app_feed"
+    }
+  ],
+  "settings": {
+    "override_recipient_preferences": true
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "Discussion question",
+  "description": "Someone other than the course's Instructor asked a Discussion Question on a lesson. Sent to the course's Instructor.",
+  "categories": [
+    "discussion-questions"
+  ],
+  "steps": [
+    {
+      "ref": "in_app_feed_1",
+      "type": "channel",
+      "channel_key": "knock",
+      "template": {
+        "markdown_body": "**{{ actorName }}** asked a question on **{{ subjectTitle }}**: {{ detail }}",
+        "action_url": "{{ url }}"
+      },
+      "channel_type": "in_app_feed"
+    }
+  ],
+  "settings": {
+    "override_recipient_preferences": false
+  }
+}
