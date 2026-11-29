@@ -20,6 +20,7 @@ the step's template is only a fallback for Knock's own message log.
 | `discussion-reply` | `discussion-replies` | no |
 | `refund-request-approved` | `refund-decisions` | **yes** |
 | `refund-request-declined` | `refund-decisions` | **yes** |
+| `refund-request-opened` | `open-refund-requests` | yes |
 
 ## Pushing the files to Knock (human step)
 

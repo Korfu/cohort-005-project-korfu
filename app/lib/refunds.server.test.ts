@@ -238,6 +238,98 @@ describe("raising a Refund Request", () => {
   });
 });
 
+describe("telling Platform Admins about a new Open Refund Request", () => {
+  function addPlatformAdmin(name: string) {
+    return db
+      .insert(schema.users)
+      .values({
+        name,
+        email: `${name.toLowerCase()}@example.com`,
+        role: UserRole.Admin,
+      })
+      .returning()
+      .get();
+  }
+
+  it("notifies every Platform Admin with who asked, the course, the amount and the reason", () => {
+    const secondAdmin = addPlatformAdmin("Quinn");
+    const purchase = buyForSelf(base.user.id, 3, 7900);
+
+    const result = raiseRefundRequest(
+      db,
+      purchase.id,
+      base.user.id,
+      "The course was too basic for me.",
+      NOW
+    );
+    if (!result.ok) throw new Error(result.error);
+
+    expect(result.notifications).toEqual([
+      {
+        workflow: NotificationWorkflow.RefundRequestOpened,
+        recipientUserIds: [platformAdmin.id, secondAdmin.id],
+        actorUserId: base.user.id,
+        idempotencyKey: `refund-request-opened:${result.refundRequestId}`,
+        data: {
+          actorName: "Test User",
+          subjectTitle: "Test Course",
+          detail: "$79.00 · The course was too basic for me.",
+          url: "/admin/refunds",
+        },
+      },
+    ]);
+  });
+
+  it("does not notify a Platform Admin about their own Refund Request", () => {
+    const secondAdmin = addPlatformAdmin("Quinn");
+    const purchase = buyForSelf(platformAdmin.id);
+
+    const result = raiseRefundRequest(db, purchase.id, platformAdmin.id, "Nope.", NOW);
+    if (!result.ok) throw new Error(result.error);
+
+    expect(result.notifications.map((n) => n.recipientUserIds)).toEqual([
+      [secondAdmin.id],
+    ]);
+  });
+
+  it("sends nothing when the buyer is the only Platform Admin", () => {
+    const purchase = buyForSelf(platformAdmin.id);
+
+    const result = raiseRefundRequest(db, purchase.id, platformAdmin.id, "Nope.", NOW);
+    if (!result.ok) throw new Error(result.error);
+
+    expect(result.notifications).toEqual([]);
+  });
+
+  it("shortens a long reason in the detail", () => {
+    const purchase = buyForSelf(base.user.id, 3, 7900);
+    const reason = "word ".repeat(100);
+
+    const result = raiseRefundRequest(db, purchase.id, base.user.id, reason, NOW);
+    if (!result.ok) throw new Error(result.error);
+
+    const detail = result.notifications[0]?.data.detail ?? "";
+    expect(detail.startsWith("$79.00 · word word")).toBe(true);
+    expect(detail.endsWith("…")).toBe(true);
+    expect(detail.length).toBeLessThan(reason.length);
+  });
+
+  it("produces no Notification for a refused Refund Request", () => {
+    const outsideWindow = buyForSelf(base.user.id, 15);
+    const alreadyOpen = buyForSelf(addLearner("Ben").id);
+    raise(alreadyOpen.id, alreadyOpen.userId);
+
+    for (const [purchaseId, buyerId] of [
+      [outsideWindow.id, outsideWindow.userId],
+      [alreadyOpen.id, alreadyOpen.userId],
+    ]) {
+      const result = raiseRefundRequest(db, purchaseId, buyerId, "Nope.", NOW);
+      expect(result.ok).toBe(false);
+      expect("notifications" in result).toBe(false);
+    }
+  });
+});
+
 describe("the refund offer on the course page", () => {
   it("offers the newest Individual Purchase, not a newer Team Licence", () => {
     const individual = buyForSelf(base.user.id, 3);

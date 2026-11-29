@@ -1,10 +1,21 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  sql,
+} from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import { alias } from "drizzle-orm/sqlite-core";
 import * as schema from "~/db/schema";
 import {
   coupons,
   courses,
+  UserRole,
   enrollments,
   lessonProgress,
   lessons,
@@ -18,8 +29,9 @@ import {
 } from "~/db/schema";
 import { formatPrice } from "~/lib/utils";
 import {
-  idempotencyKeyFor,
   NotificationWorkflow,
+  idempotencyKeyFor,
+  toSnippet,
   type Notification,
 } from "~/lib/notifications";
 import {
@@ -356,8 +368,62 @@ export function getRefundOffer(
 export type Email = { to: string; subject: string; body: string };
 
 export type RaiseResult =
-  | { ok: true; refundRequestId: number; kind: PurchaseKind; email: Email }
+  | {
+      ok: true;
+      refundRequestId: number;
+      kind: PurchaseKind;
+      email: Email;
+      /** Send with `sendNotifications` once this returns. */
+      notifications: Notification[];
+    }
   | Failure;
+
+/** Where Platform Admins decide Refund Requests (Open ones by default). */
+const ADMIN_REFUNDS_URL = "/admin/refunds";
+const DETAIL_SEPARATOR = " · ";
+
+/**
+ * Tells every Platform Admin except the buyer about a new Open Refund Request.
+ * The recipients are read from Cadence's own users when it is raised.
+ */
+function buildRefundRequestOpened(
+  db: Queryable,
+  refundRequestId: number,
+  purchase: Purchase,
+  buyer: { id: number; name: string },
+  courseTitle: string,
+  reason: string
+): Notification[] {
+  const recipientUserIds = db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.role, UserRole.Admin), ne(users.id, buyer.id)))
+    .orderBy(asc(users.id))
+    .all()
+    .map((admin) => admin.id);
+
+  if (recipientUserIds.length === 0) return [];
+
+  return [
+    {
+      workflow: NotificationWorkflow.RefundRequestOpened,
+      recipientUserIds,
+      actorUserId: buyer.id,
+      idempotencyKey: idempotencyKeyFor(
+        NotificationWorkflow.RefundRequestOpened,
+        refundRequestId
+      ),
+      data: {
+        actorName: buyer.name,
+        subjectTitle: courseTitle,
+        detail: [formatPrice(purchase.amountPaid), toSnippet(reason)].join(
+          DETAIL_SEPARATOR
+        ),
+        url: ADMIN_REFUNDS_URL,
+      },
+    },
+  ];
+}
 
 export function raiseRefundRequest(
   db: Db,
@@ -396,6 +462,14 @@ export function raiseRefundRequest(
     ok: true,
     refundRequestId: refundRequest.id,
     kind: kindOf(getSeats(db, purchase.id)),
+    notifications: buildRefundRequestOpened(
+      db,
+      refundRequest.id,
+      purchase,
+      buyer,
+      course.title,
+      reason
+    ),
     email: {
       to: buyer.email,
       subject: `Refund requested — ${course.title}`,
