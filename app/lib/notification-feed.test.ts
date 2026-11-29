@@ -40,6 +40,33 @@ describe("toFeedRow", () => {
     });
   });
 
+  it("builds a Discussion Question row from the trigger data", () => {
+    const row = toFeedRow(
+      entry({
+        workflow: NotificationWorkflow.DiscussionQuestion,
+        data: {
+          actorName: "Sam Student",
+          subjectTitle: "Closures",
+          detail: "What is a closure?",
+          url: "/courses/js/lessons/3",
+        },
+      }),
+      NOW
+    );
+
+    expect(row).toEqual({
+      id: "msg_1",
+      icon: FeedRowIcon.DiscussionQuestion,
+      actor: "Sam Student",
+      action: "asked a question in",
+      subject: "Closures",
+      detail: "What is a closure?",
+      url: "/courses/js/lessons/3",
+      time: "5m ago",
+      unread: true,
+    });
+  });
+
   it("builds an Open Refund Request row with the amount and reason", () => {
     const row = toFeedRow(
       entry({
