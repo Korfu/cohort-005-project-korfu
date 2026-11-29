@@ -16,6 +16,7 @@ the step's template is only a fallback for Knock's own message log.
 
 | Workflow | Category | Override recipient preferences |
 |---|---|---|
+| `discussion-question` | `discussion-questions` | no |
 | `discussion-reply` | `discussion-replies` | no |
 | `refund-request-approved` | `refund-decisions` | **yes** |
 | `refund-request-declined` | `refund-decisions` | **yes** |

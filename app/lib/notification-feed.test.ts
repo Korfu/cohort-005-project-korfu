@@ -40,6 +40,33 @@ describe("toFeedRow", () => {
     });
   });
 
+  it("builds a Discussion Question row from the trigger data", () => {
+    const row = toFeedRow(
+      entry({
+        workflow: NotificationWorkflow.DiscussionQuestion,
+        data: {
+          actorName: "Sam Student",
+          subjectTitle: "Closures",
+          detail: "What is a closure?",
+          url: "/courses/js/lessons/3",
+        },
+      }),
+      NOW
+    );
+
+    expect(row).toEqual({
+      id: "msg_1",
+      icon: FeedRowIcon.DiscussionQuestion,
+      actor: "Sam Student",
+      action: "asked a question in",
+      subject: "Closures",
+      detail: "What is a closure?",
+      url: "/courses/js/lessons/3",
+      time: "5m ago",
+      unread: true,
+    });
+  });
+
   it("marks a row read once Knock has a read time", () => {
     const row = toFeedRow(entry({ readAt: "2026-11-29T11:58:00Z" }), NOW);
     expect(row?.unread).toBe(false);

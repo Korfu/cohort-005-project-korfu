@@ -99,10 +99,15 @@ export function postComment(
     .returning()
     .get();
 
+  // A Discussion Question tells the course's Instructor; a Discussion Reply
+  // tells the question's author. Never tell people about their own actions.
+  const [workflow, recipientUserId] = question
+    ? [NotificationWorkflow.DiscussionReply, question.userId]
+    : [NotificationWorkflow.DiscussionQuestion, lesson.instructorId];
+
   const notifications: Notification[] = [];
 
-  // Never tell people about their own actions.
-  if (question && question.userId !== userId) {
+  if (recipientUserId !== userId) {
     const actor = db
       .select({ name: users.name })
       .from(users)
@@ -110,13 +115,10 @@ export function postComment(
       .get();
 
     notifications.push({
-      workflow: NotificationWorkflow.DiscussionReply,
-      recipientUserIds: [question.userId],
+      workflow,
+      recipientUserIds: [recipientUserId],
       actorUserId: userId,
-      idempotencyKey: idempotencyKeyFor(
-        NotificationWorkflow.DiscussionReply,
-        comment.id
-      ),
+      idempotencyKey: idempotencyKeyFor(workflow, comment.id),
       data: {
         actorName: actor?.name ?? null,
         subjectTitle: lesson.lessonTitle,

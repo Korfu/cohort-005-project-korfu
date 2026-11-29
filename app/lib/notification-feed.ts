@@ -64,6 +64,10 @@ const ROW_COPY: Partial<Record<NotificationWorkflow, RowCopy>> = {
     icon: FeedRowIcon.DiscussionReply,
     action: "replied to your question in",
   },
+  [NotificationWorkflow.DiscussionQuestion]: {
+    icon: FeedRowIcon.DiscussionQuestion,
+    action: "asked a question in",
+  },
 };
 
 const UNKNOWN_ACTOR = "Someone";
