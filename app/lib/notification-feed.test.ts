@@ -40,6 +40,30 @@ describe("toFeedRow", () => {
     });
   });
 
+  it("builds a Seat claimed row from the trigger data", () => {
+    const row = toFeedRow(
+      entry({
+        workflow: NotificationWorkflow.SeatClaimed,
+        data: {
+          actorName: "Sam Student",
+          subjectTitle: "React Basics",
+          detail: "2 Seats left",
+          url: "/team",
+        },
+      }),
+      NOW
+    );
+
+    expect(row).toMatchObject({
+      icon: FeedRowIcon.SeatClaimed,
+      actor: "Sam Student",
+      action: "claimed a Seat on",
+      subject: "React Basics",
+      detail: "2 Seats left",
+      url: "/team",
+    });
+  });
+
   it("marks a row read once Knock has a read time", () => {
     const row = toFeedRow(entry({ readAt: "2026-11-29T11:58:00Z" }), NOW);
     expect(row?.unread).toBe(false);

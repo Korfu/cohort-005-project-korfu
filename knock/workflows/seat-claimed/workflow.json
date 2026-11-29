@@ -1,0 +1,22 @@
+{
+  "name": "Seat claimed",
+  "description": "Someone claimed a Seat on a Team Licence through its redeem code. Sent to the Team Admin who bought the Team Licence.",
+  "categories": [
+    "seat-claims"
+  ],
+  "steps": [
+    {
+      "ref": "in_app_feed_1",
+      "type": "channel",
+      "channel_key": "knock",
+      "template": {
+        "markdown_body": "**{{ actorName }}** claimed a Seat on **{{ subjectTitle }}**: {{ detail }}",
+        "action_url": "{{ url }}"
+      },
+      "channel_type": "in_app_feed"
+    }
+  ],
+  "settings": {
+    "override_recipient_preferences": false
+  }
+}

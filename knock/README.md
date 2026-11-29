@@ -17,6 +17,7 @@ the step's template is only a fallback for Knock's own message log.
 | Workflow | Category | Override recipient preferences |
 |---|---|---|
 | `discussion-reply` | `discussion-replies` | no |
+| `seat-claimed` | `seat-claims` | no |
 
 ## Pushing the files to Knock (human step)
 
