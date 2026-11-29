@@ -18,6 +18,11 @@ import {
 } from "~/db/schema";
 import { formatPrice } from "~/lib/utils";
 import {
+  idempotencyKeyFor,
+  NotificationWorkflow,
+  type Notification,
+} from "~/lib/notifications";
+import {
   REFUND_COMPLETION_LIMIT,
   REFUND_WATCH_LIMIT_SECONDS,
   REFUND_WINDOW_DAYS,
@@ -568,7 +573,62 @@ export function listTeamLicences(db: Queryable, buyerId: number, now: Date) {
 
 // ─── Deciding a Refund Request ───
 
-export type DecisionResult = { ok: true; email: Email } | Failure;
+export type DecisionResult =
+  | { ok: true; email: Email; notifications: Notification[] }
+  | Failure;
+
+/** Where a buyer sees their Refund Requests, by what they bought. */
+const BUYER_REFUND_REQUESTS_URL: Record<PurchaseKind, string> = {
+  individual_purchase: "/settings",
+  team_licence: "/team",
+};
+
+const DECISION_WORKFLOW = {
+  [RefundStatus.Approved]: NotificationWorkflow.RefundRequestApproved,
+  [RefundStatus.Declined]: NotificationWorkflow.RefundRequestDeclined,
+} as const;
+
+/**
+ * The Notification the buyer gets once their Refund Request is decided. None
+ * when the Platform Admin decided their own request.
+ */
+function buildDecisionNotifications(
+  db: Queryable,
+  refundRequestId: number,
+  purchase: Purchase,
+  decision: RefundStatus.Approved | RefundStatus.Declined,
+  platformAdminId: number,
+  note: string | null
+): Notification[] {
+  if (purchase.userId === platformAdminId) return [];
+
+  const platformAdmin = db
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.id, platformAdminId))
+    .get();
+  const course = db
+    .select({ title: courses.title })
+    .from(courses)
+    .where(eq(courses.id, purchase.courseId))
+    .get();
+  const workflow = DECISION_WORKFLOW[decision];
+
+  return [
+    {
+      workflow,
+      recipientUserIds: [purchase.userId],
+      actorUserId: platformAdminId,
+      idempotencyKey: idempotencyKeyFor(workflow, refundRequestId),
+      data: {
+        actorName: platformAdmin?.name ?? null,
+        subjectTitle: course?.title ?? "your course",
+        ...(note ? { detail: note } : {}),
+        url: BUYER_REFUND_REQUESTS_URL[kindOf(getSeats(db, purchase.id))],
+      },
+    },
+  ];
+}
 
 function findOpenRefundRequest(
   tx: Queryable,
@@ -680,6 +740,14 @@ export function approveRefundRequest(
     return {
       ok: true,
       email: buildDecisionEmail(tx, purchase, RefundStatus.Approved, note),
+      notifications: buildDecisionNotifications(
+        tx,
+        refundRequestId,
+        purchase,
+        RefundStatus.Approved,
+        platformAdminId,
+        note
+      ),
     };
   });
 }
@@ -726,6 +794,14 @@ export function declineRefundRequest(
         tx,
         found.purchase,
         RefundStatus.Declined,
+        trimmedNote
+      ),
+      notifications: buildDecisionNotifications(
+        tx,
+        refundRequestId,
+        found.purchase,
+        RefundStatus.Declined,
+        platformAdminId,
         trimmedNote
       ),
     };

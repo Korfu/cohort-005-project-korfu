@@ -43,9 +43,23 @@ export type FeedRow = {
   unread: boolean;
 };
 
-type RowCopy = { icon: FeedRowIcon; action: string };
+type RowCopy = {
+  icon: FeedRowIcon;
+  action: string;
+  /** A fixed sentence added after the detail line. */
+  detailSuffix?: string;
+};
 
 const ROW_COPY: Partial<Record<NotificationWorkflow, RowCopy>> = {
+  [NotificationWorkflow.RefundRequestApproved]: {
+    icon: FeedRowIcon.RefundApproved,
+    action: "approved your refund request for",
+  },
+  [NotificationWorkflow.RefundRequestDeclined]: {
+    icon: FeedRowIcon.RefundDeclined,
+    action: "declined your refund request for",
+    detailSuffix: "You can raise a new refund request.",
+  },
   [NotificationWorkflow.DiscussionReply]: {
     icon: FeedRowIcon.DiscussionReply,
     action: "replied to your question in",
@@ -81,6 +95,7 @@ export function toFeedRow(entry: FeedEntry, now: Date): FeedRow | null {
   const parsed = rowDataSchema.safeParse(entry.data);
   if (!parsed.success) return null;
   const data = parsed.data;
+  const detail = [data.detail, copy.detailSuffix].filter(Boolean).join(" ");
 
   return {
     id: entry.id,
@@ -88,7 +103,7 @@ export function toFeedRow(entry: FeedEntry, now: Date): FeedRow | null {
     actor: data.actorName ?? UNKNOWN_ACTOR,
     action: copy.action,
     subject: data.subjectTitle,
-    ...(data.detail ? { detail: data.detail } : {}),
+    ...(detail ? { detail } : {}),
     url: data.url,
     time: relativeTime(entry.insertedAt, now),
     unread: entry.readAt === null,

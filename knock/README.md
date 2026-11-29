@@ -17,6 +17,8 @@ the step's template is only a fallback for Knock's own message log.
 | Workflow | Category | Override recipient preferences |
 |---|---|---|
 | `discussion-reply` | `discussion-replies` | no |
+| `refund-request-approved` | `refund-decisions` | **yes** |
+| `refund-request-declined` | `refund-decisions` | **yes** |
 
 ## Pushing the files to Knock (human step)
 
@@ -45,6 +47,10 @@ which agents don't have.
    ```
 6. Check in the Development message log that a Discussion Reply posted through
    the app reaches recipient `cadence-<authorId>`.
+7. Check that a refund decision made on `/admin/refunds` reaches the buyer
+   (`cadence-<buyerId>`) even after that buyer has turned Refund Request
+   decisions off with a token: the refund workflows override recipient
+   preferences.
 
 ## Preferences
 
