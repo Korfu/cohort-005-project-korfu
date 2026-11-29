@@ -1,0 +1,50 @@
+# Knock configuration
+
+Cadence's Notifications are delivered by [Knock](https://knock.app/) (ADR 0013).
+The workflows live here as files, one directory per workflow, in the
+[Knock CLI](https://docs.knock.app/cli) format:
+
+```
+knock/workflows/<workflow-key>/workflow.json
+```
+
+The keys match `NotificationWorkflow` and the categories match
+`NotificationCategory` in `app/lib/notifications.ts`. Each workflow has one
+step, the In-app feed step on the Cadence feed channel. Cadence renders every
+row from the trigger `data` (`actorName`, `subjectTitle`, `detail`, `url`), so
+the step's template is only a fallback for Knock's own message log.
+
+| Workflow | Category | Override recipient preferences |
+|---|---|---|
+| `discussion-reply` | `discussion-replies` | no |
+
+## Pushing the files to Knock (human step)
+
+Nothing in the repo pushes these files: it needs a Knock **service token**,
+which agents don't have.
+
+1. In the Knock dashboard, create a service token (account settings → Service
+   tokens) and export it in your shell as `KNOCK_SERVICE_TOKEN`. Don't commit it.
+2. Check the feed channel's key: the files use `channel_key: "cadence-feed"`.
+   Run `npx @knocklabs/cli channel list` (or look in Integrations → Channels)
+   and correct `channel_key` in every `workflow.json` if the Cadence feed has
+   another key.
+3. Push to Development and commit:
+   ```bash
+   npx @knocklabs/cli workflow push --all --workflows-dir knock/workflows \
+     --commit -m "Sync Cadence workflows"
+   ```
+   The spike made `discussion-reply` by hand with category `discussions`. The
+   push replaces it with `discussion-replies`.
+4. Promote to Production:
+   ```bash
+   npx @knocklabs/cli commit promote --to production
+   ```
+5. Check in the Development message log that a Discussion Reply posted through
+   the app reaches recipient `cadence-<authorId>`.
+
+## Environment variables
+
+See `.env.example`. Locally, use the Development keys (`pk_test_…` /
+`sk_test_…`) and the Development signing key. Never put Production keys in
+`.env`.

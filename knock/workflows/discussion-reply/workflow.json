@@ -1,0 +1,19 @@
+{
+  "name": "Discussion reply",
+  "description": "Someone else replied to a Discussion Question. Sent to the question's author.",
+  "categories": ["discussion-replies"],
+  "steps": [
+    {
+      "ref": "in_app_feed_1",
+      "type": "channel",
+      "channel_key": "cadence-feed",
+      "template": {
+        "markdown_body": "**{{ actorName }}** replied to your question on **{{ subjectTitle }}**: {{ detail }}",
+        "action_url": "{{ url }}"
+      }
+    }
+  ],
+  "settings": {
+    "override_recipient_preferences": false
+  }
+}
