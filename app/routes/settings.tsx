@@ -17,11 +17,48 @@ import { db } from "~/db";
 import { eq } from "drizzle-orm";
 import { formatPrice } from "~/lib/utils";
 import { listRefundRequestsForBuyer } from "~/lib/refunds.server";
+import { NotificationCategory } from "~/lib/notifications";
+import {
+  CATEGORY_COPY,
+  LOCKED_CATEGORY_EXPLANATION,
+} from "~/lib/notification-preferences";
+import {
+  defaultPreferenceStore,
+  loadNotificationPreferences,
+  saveNotificationPreferences,
+  type CategoryPreferences,
+  type NotificationPreferencesView,
+} from "~/lib/notification-preferences.server";
 
-const settingsSchema = z.object({
-  name: z.string().trim().min(1, "Name cannot be empty."),
-  bio: z.string().trim().optional(),
-});
+enum SettingsIntent {
+  UpdateProfile = "update-profile",
+  UpdateNotifications = "update-notifications",
+}
+
+/** Each switch posts `off` from a hidden input, overridden by `on` when checked. */
+enum SwitchValue {
+  On = "on",
+  Off = "off",
+}
+
+const switchField = z.nativeEnum(SwitchValue).optional();
+
+const settingsSchema = z.discriminatedUnion("intent", [
+  z.object({
+    intent: z.literal(SettingsIntent.UpdateProfile),
+    name: z.string().trim().min(1, "Name cannot be empty."),
+    bio: z.string().trim().optional(),
+  }),
+  z.object({
+    intent: z.literal(SettingsIntent.UpdateNotifications),
+    [NotificationCategory.RefundDecisions]: switchField,
+    [NotificationCategory.OpenRefundRequests]: switchField,
+    [NotificationCategory.SeatClaims]: switchField,
+    [NotificationCategory.Enrollments]: switchField,
+    [NotificationCategory.DiscussionQuestions]: switchField,
+    [NotificationCategory.DiscussionReplies]: switchField,
+  }),
+]);
 
 export function meta() {
   return [
@@ -50,6 +87,11 @@ export async function loader({ request }: Route.LoaderArgs) {
   }
 
   const refundRequests = listRefundRequestsForBuyer(db, currentUserId);
+  const notificationPreferences = await loadNotificationPreferences(
+    db,
+    defaultPreferenceStore(),
+    currentUserId
+  );
 
   return {
     user: {
@@ -60,6 +102,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       role: currentUser.role,
     },
     refundRequests,
+    notificationPreferences,
   };
 }
 
@@ -86,6 +129,32 @@ export async function action({ request }: Route.ActionArgs) {
     return data({ errors: parsed.errors }, { status: 400 });
   }
 
+  if (parsed.data.intent === SettingsIntent.UpdateNotifications) {
+    const switches = parsed.data;
+    const choices: CategoryPreferences = {};
+    for (const category of Object.values(NotificationCategory)) {
+      const value = switches[category];
+      if (value !== undefined) choices[category] = value === SwitchValue.On;
+    }
+
+    const result = await saveNotificationPreferences(
+      db,
+      defaultPreferenceStore(),
+      currentUser.id,
+      choices
+    );
+    if (!result.ok && result.status === 403) {
+      throw data(result.error, { status: result.status });
+    }
+    if (!result.ok) {
+      return data(
+        { errors: { notifications: result.error } },
+        { status: result.status }
+      );
+    }
+    return { success: true };
+  }
+
   const { name, bio } = parsed.data;
 
   db
@@ -98,7 +167,7 @@ export async function action({ request }: Route.ActionArgs) {
 }
 
 export default function Settings({ loaderData }: Route.ComponentProps) {
-  const { user, refundRequests } = loaderData;
+  const { user, refundRequests, notificationPreferences } = loaderData;
   const openCount = refundRequests.filter(
     (refundRequest) => refundRequest.status === RefundStatus.Open
   ).length;
@@ -139,6 +208,11 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </CardHeader>
         <CardContent>
           <fetcher.Form method="post" className="space-y-4">
+            <input
+              type="hidden"
+              name="intent"
+              value={SettingsIntent.UpdateProfile}
+            />
             <div className="space-y-2">
               <Label htmlFor="name">Name</Label>
               <Input
@@ -188,6 +262,8 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </CardContent>
       </Card>
 
+      <NotificationsCard preferences={notificationPreferences} />
+
       {refundRequests.length > 0 && (
         <Card className="mt-8 max-w-md">
           <CardHeader>
@@ -236,6 +312,82 @@ export default function Settings({ loaderData }: Route.ComponentProps) {
         </Card>
       )}
     </div>
+  );
+}
+
+function NotificationsCard({
+  preferences,
+}: {
+  preferences: NotificationPreferencesView;
+}) {
+  const fetcher = useFetcher();
+
+  useEffect(() => {
+    if (fetcher.state === "idle" && fetcher.data?.success) {
+      toast.success("Notification settings saved.");
+    }
+    if (fetcher.state === "idle" && fetcher.data?.errors) {
+      const firstError = Object.values(fetcher.data.errors)[0] as
+        | string
+        | undefined;
+      if (firstError) toast.error(firstError);
+    }
+  }, [fetcher.state, fetcher.data]);
+
+  return (
+    <Card className="mt-8 max-w-md">
+      <CardHeader>
+        <h2 className="text-lg font-semibold">Notifications</h2>
+        <p className="text-sm text-muted-foreground">
+          Choose what shows up in your Notification Feed.
+        </p>
+      </CardHeader>
+      <CardContent>
+        {preferences.status === "unavailable" ? (
+          <p role="alert" className="text-sm text-destructive">
+            We couldn't load your Notification settings. Try again later.
+          </p>
+        ) : (
+          <fetcher.Form method="post" className="space-y-4">
+            <input
+              type="hidden"
+              name="intent"
+              value={SettingsIntent.UpdateNotifications}
+            />
+            {preferences.switches.map(({ category, enabled, locked }) => {
+              const copy = CATEGORY_COPY[category];
+              const id = `notification-${category}`;
+              return (
+                <div key={category} className="flex items-start gap-3">
+                  {!locked && (
+                    <input type="hidden" name={category} value={SwitchValue.Off} />
+                  )}
+                  <input
+                    id={id}
+                    type="checkbox"
+                    role="switch"
+                    className="mt-1 size-4 accent-primary"
+                    name={locked ? undefined : category}
+                    value={SwitchValue.On}
+                    defaultChecked={enabled}
+                    disabled={locked}
+                  />
+                  <div className="space-y-0.5">
+                    <Label htmlFor={id}>{copy.label}</Label>
+                    <p className="text-xs text-muted-foreground">
+                      {locked ? LOCKED_CATEGORY_EXPLANATION : copy.description}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
+            <Button type="submit" disabled={fetcher.state !== "idle"}>
+              {fetcher.state !== "idle" ? "Saving..." : "Save Notifications"}
+            </Button>
+          </fetcher.Form>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

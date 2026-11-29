@@ -43,6 +43,21 @@ which agents don't have.
 5. Check in the Development message log that a Discussion Reply posted through
    the app reaches recipient `cadence-<authorId>`.
 
+## Preferences
+
+The settings page's Notifications card reads and writes each user's `default`
+preference set on the server (`app/lib/notification-preferences.server.ts`),
+one `in_app_feed` switch per category. A category with no stored value is
+shown with `DEFAULT_CATEGORY_PREFERENCES` from
+`app/lib/notification-preferences.ts`: every category on except
+`enrollments`. Knock must use the same defaults (human step, dashboard only):
+
+1. In each environment, open Preferences → Defaults and set every category on
+   except `enrollments`, which is off. Commit, then promote to Production.
+2. Check by hand that a DevUI Instructor who never saved the card sees
+   Enrollments off, and that saving the card shows up in Knock under
+   recipient `cadence-<id>`.
+
 ## Environment variables
 
 See `.env.example`. Locally, use the Development keys (`pk_test_…` /
