@@ -17,6 +17,7 @@ the step's template is only a fallback for Knock's own message log.
 | Workflow | Category | Override recipient preferences |
 |---|---|---|
 | `discussion-reply` | `discussion-replies` | no |
+| `refund-request-opened` | `open-refund-requests` | yes |
 
 ## Pushing the files to Knock (human step)
 

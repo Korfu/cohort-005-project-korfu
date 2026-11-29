@@ -40,6 +40,33 @@ describe("toFeedRow", () => {
     });
   });
 
+  it("builds an Open Refund Request row with the amount and reason", () => {
+    const row = toFeedRow(
+      entry({
+        workflow: NotificationWorkflow.RefundRequestOpened,
+        data: {
+          actorName: "Sam Buyer",
+          subjectTitle: "React Basics",
+          detail: "$79.00 · Too basic for me.",
+          url: "/admin/refunds",
+        },
+      }),
+      NOW
+    );
+
+    expect(row).toEqual({
+      id: "msg_1",
+      icon: FeedRowIcon.OpenRefundRequest,
+      actor: "Sam Buyer",
+      action: "asked for a refund on",
+      subject: "React Basics",
+      detail: "$79.00 · Too basic for me.",
+      url: "/admin/refunds",
+      time: "5m ago",
+      unread: true,
+    });
+  });
+
   it("marks a row read once Knock has a read time", () => {
     const row = toFeedRow(entry({ readAt: "2026-11-29T11:58:00Z" }), NOW);
     expect(row?.unread).toBe(false);
