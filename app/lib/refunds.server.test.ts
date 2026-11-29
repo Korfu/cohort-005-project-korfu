@@ -460,6 +460,61 @@ describe("approving a Refund Request", () => {
     expect(result.email.subject).toBe("Refund approved — Test Course");
     expect(result.email.body).toContain("$79.00");
   });
+
+  it("notifies the buyer of an Individual Purchase, with the decision note", () => {
+    const purchase = buyForSelf(base.user.id);
+    const id = raise(purchase.id, base.user.id);
+
+    const result = approveRefundRequest(
+      db,
+      id,
+      platformAdmin.id,
+      "Sorry it wasn't a fit.",
+      NOW
+    );
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.notifications).toEqual([
+      {
+        workflow: NotificationWorkflow.RefundRequestApproved,
+        recipientUserIds: [base.user.id],
+        actorUserId: platformAdmin.id,
+        idempotencyKey: `refund-request-approved:${id}`,
+        data: {
+          actorName: "Pat Admin",
+          subjectTitle: "Test Course",
+          detail: "Sorry it wasn't a fit.",
+          url: "/settings",
+        },
+      },
+    ]);
+  });
+
+  it("notifies the Team Admin of a Team Licence, linking to the team page", () => {
+    const priya = addLearner("Priya");
+    const { purchase } = buySeats(priya.id, 2);
+    const id = raise(purchase.id, priya.id);
+
+    const result = approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.notifications).toHaveLength(1);
+    expect(result.notifications[0]).toMatchObject({
+      recipientUserIds: [priya.id],
+      data: { url: "/team" },
+    });
+    expect(result.notifications[0].data).not.toHaveProperty("detail");
+  });
+
+  it("doesn't notify a Platform Admin who approves their own Refund Request", () => {
+    const purchase = buyForSelf(platformAdmin.id);
+    const id = raise(purchase.id, platformAdmin.id);
+
+    const result = approveRefundRequest(db, id, platformAdmin.id, null, NOW);
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.notifications).toEqual([]);
+  });
 });
 
 describe("declining a Refund Request", () => {
@@ -500,6 +555,87 @@ describe("declining a Refund Request", () => {
     declineRefundRequest(db, id, platformAdmin.id, "Seats are in use.", NOW);
 
     expect(getSeatAvailability(db, getSeat(seats[0].id))).toBe("available");
+  });
+
+  it("notifies the buyer, with the decision note", () => {
+    const purchase = buyForSelf(base.user.id);
+    const id = raise(purchase.id, base.user.id);
+
+    const result = declineRefundRequest(
+      db,
+      id,
+      platformAdmin.id,
+      "  You finished the course.  ",
+      NOW
+    );
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.notifications).toEqual([
+      {
+        workflow: NotificationWorkflow.RefundRequestDeclined,
+        recipientUserIds: [base.user.id],
+        actorUserId: platformAdmin.id,
+        idempotencyKey: `refund-request-declined:${id}`,
+        data: {
+          actorName: "Pat Admin",
+          subjectTitle: "Test Course",
+          detail: "You finished the course.",
+          url: "/settings",
+        },
+      },
+    ]);
+  });
+
+  it("notifies the Team Admin of a Team Licence, linking to the team page", () => {
+    const priya = addLearner("Priya");
+    const { purchase } = buySeats(priya.id, 1);
+    const id = raise(purchase.id, priya.id);
+
+    const result = declineRefundRequest(
+      db,
+      id,
+      platformAdmin.id,
+      "Seats are in use.",
+      NOW
+    );
+
+    if (!result.ok) throw new Error(result.error);
+    expect(result.notifications[0]).toMatchObject({
+      recipientUserIds: [priya.id],
+      data: { url: "/team" },
+    });
+  });
+});
+
+describe("a failed decision", () => {
+  it("produces no Notification when the Refund Request doesn't exist", () => {
+    const missingId = 9999;
+
+    expect(
+      approveRefundRequest(db, missingId, platformAdmin.id, null, NOW)
+    ).toEqual({ ok: false, status: 404, error: "Refund request not found." });
+    expect(
+      declineRefundRequest(db, missingId, platformAdmin.id, "No.", NOW)
+    ).toEqual({ ok: false, status: 404, error: "Refund request not found." });
+  });
+
+  it("produces no Notification when the Refund Request was already decided", () => {
+    const purchase = buyForSelf(base.user.id);
+    const id = raise(purchase.id, base.user.id);
+    declineRefundRequest(db, id, platformAdmin.id, "Too late.", NOW);
+
+    expect(approveRefundRequest(db, id, platformAdmin.id, null, NOW)).toEqual({
+      ok: false,
+      status: 409,
+      error: "This refund request was already declined.",
+    });
+    expect(
+      declineRefundRequest(db, id, platformAdmin.id, "Again.", NOW)
+    ).toEqual({
+      ok: false,
+      status: 409,
+      error: "This refund request was already declined.",
+    });
   });
 });
 

@@ -18,6 +18,8 @@ the step's template is only a fallback for Knock's own message log.
 |---|---|---|
 | `discussion-question` | `discussion-questions` | no |
 | `discussion-reply` | `discussion-replies` | no |
+| `refund-request-approved` | `refund-decisions` | **yes** |
+| `refund-request-declined` | `refund-decisions` | **yes** |
 | `refund-request-opened` | `open-refund-requests` | yes |
 | `seat-claimed` | `seat-claims` | no |
 
@@ -48,6 +50,10 @@ which agents don't have.
    ```
 6. Check in the Development message log that a Discussion Reply posted through
    the app reaches recipient `cadence-<authorId>`.
+7. Check that a refund decision made on `/admin/refunds` reaches the buyer
+   (`cadence-<buyerId>`) even after that buyer has turned Refund Request
+   decisions off with a token: the refund workflows override recipient
+   preferences.
 
 ## Preferences
 

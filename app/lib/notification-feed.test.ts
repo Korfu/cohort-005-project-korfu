@@ -164,6 +164,64 @@ describe("toFeedRow", () => {
   });
 });
 
+describe("toFeedRow for Refund Request decisions", () => {
+  const decision = {
+    actorName: "Pat Admin",
+    subjectTitle: "Test Course",
+    detail: "Sorry it wasn't a fit.",
+    url: "/settings",
+  };
+
+  it("builds an approved row with the decision note", () => {
+    const row = toFeedRow(
+      entry({
+        workflow: NotificationWorkflow.RefundRequestApproved,
+        data: decision,
+      }),
+      NOW
+    );
+    expect(row).toMatchObject({
+      icon: FeedRowIcon.RefundApproved,
+      actor: "Pat Admin",
+      action: "approved your refund request for",
+      subject: "Test Course",
+      detail: "Sorry it wasn't a fit.",
+      url: "/settings",
+    });
+  });
+
+  it("leaves the detail out of an approved row without a note", () => {
+    const { detail: _, ...withoutNote } = decision;
+    const row = toFeedRow(
+      entry({
+        workflow: NotificationWorkflow.RefundRequestApproved,
+        data: { ...withoutNote, url: "/team" },
+      }),
+      NOW
+    );
+    expect(row?.detail).toBeUndefined();
+    expect(row?.url).toBe("/team");
+  });
+
+  it("builds a declined row that says they can ask again", () => {
+    const row = toFeedRow(
+      entry({
+        workflow: NotificationWorkflow.RefundRequestDeclined,
+        data: { ...decision, detail: "You finished the course." },
+      }),
+      NOW
+    );
+    expect(row).toMatchObject({
+      icon: FeedRowIcon.RefundDeclined,
+      actor: "Pat Admin",
+      action: "declined your refund request for",
+      subject: "Test Course",
+      detail: "You finished the course. You can raise a new refund request.",
+      url: "/settings",
+    });
+  });
+});
+
 describe("relativeTime", () => {
   it.each([
     ["2026-11-29T11:59:30Z", "just now"],

@@ -1,0 +1,22 @@
+{
+  "name": "Refund request approved",
+  "description": "A Platform Admin approved a Refund Request. Sent to the buyer: the Student for an Individual Purchase, or the Team Admin for a Team Licence.",
+  "categories": [
+    "refund-decisions"
+  ],
+  "steps": [
+    {
+      "ref": "in_app_feed_1",
+      "type": "channel",
+      "channel_key": "knock",
+      "template": {
+        "markdown_body": "**{{ actorName }}** approved your refund request for **{{ subjectTitle }}**{% if detail %}: {{ detail }}{% endif %}",
+        "action_url": "{{ url }}"
+      },
+      "channel_type": "in_app_feed"
+    }
+  ],
+  "settings": {
+    "override_recipient_preferences": true
+  }
+}
