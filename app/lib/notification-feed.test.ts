@@ -121,6 +121,33 @@ describe("toFeedRow", () => {
     });
   });
 
+  it("builds a New Enrollment row from the trigger data", () => {
+    const row = toFeedRow(
+      entry({
+        workflow: NotificationWorkflow.NewEnrollment,
+        data: {
+          actorName: "Ana Souza",
+          subjectTitle: "Closures and scope",
+          detail: "From a Claimed Seat",
+          url: "/instructor/4/students",
+        },
+      }),
+      NOW
+    );
+
+    expect(row).toEqual({
+      id: "msg_1",
+      icon: FeedRowIcon.NewEnrollment,
+      actor: "Ana Souza",
+      action: "enrolled in",
+      subject: "Closures and scope",
+      detail: "From a Claimed Seat",
+      url: "/instructor/4/students",
+      time: "5m ago",
+      unread: true,
+    });
+  });
+
   it("marks a row read once Knock has a read time", () => {
     const row = toFeedRow(entry({ readAt: "2026-11-29T11:58:00Z" }), NOW);
     expect(row?.unread).toBe(false);

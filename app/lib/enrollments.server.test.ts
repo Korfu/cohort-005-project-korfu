@@ -4,11 +4,20 @@ import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
 import { UserRole } from "~/db/schema";
 import { NotificationWorkflow } from "~/lib/notifications";
-import { claimSeat } from "./enrollments.server";
+import {
+  approveRefundRequest,
+  raiseRefundRequest,
+} from "~/lib/refunds.server";
+import {
+  claimSeat,
+  purchaseCourse,
+  purchaseTeamLicence,
+} from "./enrollments.server";
 
 type TestDb = ReturnType<typeof createTestDb>;
 
 const COUNTRY = "NL";
+const PRICE = 7900;
 
 let db: TestDb;
 let base: ReturnType<typeof seedBaseData>;
@@ -80,7 +89,7 @@ describe("claimSeat", () => {
       courseId: base.course.id,
     });
     const seat = seatByCode(codes[0]);
-    expect(result.notifications).toEqual([
+    expect(result.notifications[0]).toEqual(
       {
         workflow: NotificationWorkflow.SeatClaimed,
         recipientUserIds: [teamAdmin.id],
@@ -92,8 +101,41 @@ describe("claimSeat", () => {
           detail: "2 Seats left",
           url: "/team",
         },
+      }
+    );
+  });
+
+  it("notifies the Instructor of the new Enrollment", () => {
+    const { codes } = buySeats(teamAdmin.id, 3);
+
+    const result = claimSeat(db, codes[0], base.user.id, COUNTRY);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.notifications).toContainEqual({
+      workflow: NotificationWorkflow.NewEnrollment,
+      recipientUserIds: [base.instructor.id],
+      actorUserId: base.user.id,
+      idempotencyKey: `new-enrollment:${result.enrollment.id}`,
+      data: {
+        actorName: "Test User",
+        subjectTitle: "Test Course",
+        detail: "From a Claimed Seat",
+        url: `/instructor/${base.course.id}/students`,
       },
-    ]);
+    });
+  });
+
+  it("doesn't notify an Instructor who claims a Seat on their own course", () => {
+    const { codes } = buySeats(teamAdmin.id, 2);
+
+    const result = claimSeat(db, codes[0], base.instructor.id, COUNTRY);
+
+    expect(result.ok).toBe(true);
+    expect(
+      result.ok &&
+        result.notifications.map((notification) => notification.workflow)
+    ).toEqual([NotificationWorkflow.SeatClaimed]);
   });
 
   it("counts down the Seats left with each claim", () => {
@@ -119,13 +161,16 @@ describe("claimSeat", () => {
     );
   });
 
-  it("doesn't notify a Team Admin who claims their own Seat", () => {
+  it("doesn't tell a Team Admin who claims their own Seat", () => {
     const { codes } = buySeats(teamAdmin.id, 2);
 
     const result = claimSeat(db, codes[0], teamAdmin.id, COUNTRY);
 
     expect(result.ok).toBe(true);
-    expect(result.ok && result.notifications).toEqual([]);
+    expect(
+      result.ok &&
+        result.notifications.map((notification) => notification.workflow)
+    ).toEqual([NotificationWorkflow.NewEnrollment]);
   });
 
   describe("refuses the claim and notifies nobody", () => {
@@ -184,5 +229,148 @@ describe("claimSeat", () => {
           "This coupon can only be redeemed from the same country as the purchaser",
       });
     });
+  });
+});
+
+describe("purchaseCourse", () => {
+  it("enrols the buyer and notifies the Instructor", () => {
+    const result = purchaseCourse(
+      db,
+      base.user.id,
+      base.course.id,
+      PRICE,
+      COUNTRY
+    );
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.purchase).toMatchObject({
+      userId: base.user.id,
+      courseId: base.course.id,
+      amountPaid: PRICE,
+      country: COUNTRY,
+    });
+    expect(result.enrollment).toMatchObject({
+      userId: base.user.id,
+      courseId: base.course.id,
+    });
+    expect(result.notifications).toEqual([
+      {
+        workflow: NotificationWorkflow.NewEnrollment,
+        recipientUserIds: [base.instructor.id],
+        actorUserId: base.user.id,
+        idempotencyKey: `new-enrollment:${result.enrollment.id}`,
+        data: {
+          actorName: "Test User",
+          subjectTitle: "Test Course",
+          detail: "From an Individual Purchase",
+          url: `/instructor/${base.course.id}/students`,
+        },
+      },
+    ]);
+  });
+
+  it("notifies nobody when the Instructor buys their own course", () => {
+    const result = purchaseCourse(
+      db,
+      base.instructor.id,
+      base.course.id,
+      PRICE,
+      COUNTRY
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.notifications).toEqual([]);
+  });
+
+  it("refuses a Student who is already enrolled", () => {
+    purchaseCourse(db, base.user.id, base.course.id, PRICE, COUNTRY);
+
+    const result = purchaseCourse(
+      db,
+      base.user.id,
+      base.course.id,
+      PRICE,
+      COUNTRY
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      error: "You are already enrolled in this course",
+    });
+  });
+
+  it("counts a Lapsed Student enrolling again as a new Enrollment", () => {
+    const platformAdmin = db
+      .insert(schema.users)
+      .values({
+        name: "Pat Admin",
+        email: "pat@example.com",
+        role: UserRole.Admin,
+      })
+      .returning()
+      .get();
+    const first = purchaseCourse(
+      db,
+      base.user.id,
+      base.course.id,
+      PRICE,
+      COUNTRY
+    );
+    if (!first.ok) throw new Error(first.error);
+    const now = new Date();
+    const raised = raiseRefundRequest(
+      db,
+      first.purchase.id,
+      base.user.id,
+      "Not for me.",
+      now
+    );
+    if (!raised.ok) throw new Error(raised.error);
+    const approved = approveRefundRequest(
+      db,
+      raised.refundRequestId,
+      platformAdmin.id,
+      null,
+      now
+    );
+    if (!approved.ok) throw new Error(approved.error);
+
+    const again = purchaseCourse(
+      db,
+      base.user.id,
+      base.course.id,
+      PRICE,
+      COUNTRY
+    );
+
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.notifications.map((n) => n.idempotencyKey)).toEqual([
+      `new-enrollment:${again.enrollment.id}`,
+    ]);
+    expect(again.enrollment.id).not.toBe(first.enrollment.id);
+  });
+});
+
+describe("purchaseTeamLicence", () => {
+  it("grants Seats without an Enrollment and notifies nobody", () => {
+    const result = purchaseTeamLicence(
+      db,
+      teamAdmin.id,
+      base.course.id,
+      PRICE * 3,
+      COUNTRY,
+      3
+    );
+
+    expect(result.seats).toHaveLength(3);
+    expect(result.notifications).toEqual([]);
+    const enrollmentsForCourse = db
+      .select()
+      .from(schema.enrollments)
+      .where(eq(schema.enrollments.userId, teamAdmin.id))
+      .all();
+    expect(enrollmentsForCourse).toEqual([]);
   });
 });

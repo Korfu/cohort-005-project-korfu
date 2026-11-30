@@ -1,7 +1,17 @@
+import crypto from "crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "~/db/schema";
-import { coupons, courses, enrollments, purchases, users } from "~/db/schema";
+import {
+  coupons,
+  courses,
+  enrollments,
+  purchases,
+  teamMembers,
+  TeamMemberRole,
+  teams,
+  users,
+} from "~/db/schema";
 import {
   idempotencyKeyFor,
   NotificationWorkflow,
@@ -22,6 +32,7 @@ type Queryable = Db | Tx;
 type Enrollment = typeof enrollments.$inferSelect;
 type Seat = typeof coupons.$inferSelect;
 type Purchase = typeof purchases.$inferSelect;
+type Team = typeof teams.$inferSelect;
 
 /** Where a Team Admin manages their Team Licences and Seats. */
 export const TEAM_URL = "/team";
@@ -35,6 +46,26 @@ const SEAT_ALREADY_CLAIMED = "Coupon has already been redeemed";
 const ALREADY_ENROLLED = "You are already enrolled in this course";
 const WRONG_COUNTRY =
   "This coupon can only be redeemed from the same country as the purchaser";
+
+export type PurchaseCourseResult =
+  | {
+      ok: true;
+      purchase: Purchase;
+      enrollment: Enrollment;
+      notifications: Notification[];
+    }
+  | { ok: false; error: string };
+
+export type PurchaseTeamLicenceResult = {
+  purchase: Purchase;
+  team: Team;
+  seats: Seat[];
+  /** Always empty: a Team Licence grants Seats, not an Enrollment. */
+  notifications: Notification[];
+};
+
+/** Bytes of randomness in a Seat's redeem code. */
+const REDEEM_CODE_BYTES = 12;
 
 export type ClaimSeatResult =
   | { ok: true; enrollment: Enrollment; notifications: Notification[] }
@@ -141,6 +172,52 @@ function seatClaimedNotification(
   };
 }
 
+/** Where an Instructor sees the Students enrolled on their course. */
+export function courseStudentsUrl(courseId: number): string {
+  return `/instructor/${courseId}/students`;
+}
+
+/** How the Student got their Enrollment, shown as the row's detail line. */
+export enum EnrollmentSource {
+  IndividualPurchase = "From an Individual Purchase",
+  ClaimedSeat = "From a Claimed Seat",
+}
+
+/**
+ * `new-enrollment` for the course's Instructor, or null when the Instructor
+ * enrolled in their own course. Off by default: Knock's default preference
+ * set turns the `enrollments` category off until the Instructor opts in.
+ */
+function newEnrollmentNotification(
+  db: Queryable,
+  enrollment: Enrollment,
+  source: EnrollmentSource
+): Notification | null {
+  const course = db
+    .select({ title: courses.title, instructorId: courses.instructorId })
+    .from(courses)
+    .where(eq(courses.id, enrollment.courseId))
+    .get();
+  if (!course || course.instructorId === enrollment.userId) return null;
+
+  return {
+    workflow: NotificationWorkflow.NewEnrollment,
+    recipientUserIds: [course.instructorId],
+    actorUserId: enrollment.userId,
+    // A Lapsed Student enrolling again gets a new Enrollment row, so a new key.
+    idempotencyKey: idempotencyKeyFor(
+      NotificationWorkflow.NewEnrollment,
+      enrollment.id
+    ),
+    data: {
+      actorName: getName(db, enrollment.userId),
+      subjectTitle: course.title,
+      detail: source,
+      url: courseStudentsUrl(enrollment.courseId),
+    },
+  };
+}
+
 /**
  * Claims the Seat with this redeem code for the Student: marks it claimed,
  * creates their Enrollment, and returns the Notifications the claim produces.
@@ -177,12 +254,122 @@ export function claimSeat(
       .returning()
       .get();
 
-    const notifications: Notification[] = [];
     const seatClaimed = purchase
       ? seatClaimedNotification(tx, seat, purchase, userId)
       : null;
-    if (seatClaimed) notifications.push(seatClaimed);
+    const newEnrollment = newEnrollmentNotification(
+      tx,
+      enrollment,
+      EnrollmentSource.ClaimedSeat
+    );
+    const notifications = [seatClaimed, newEnrollment].filter(isNotification);
 
     return { ok: true, enrollment, notifications };
+  });
+}
+
+function isNotification(
+  notification: Notification | null
+): notification is Notification {
+  return notification !== null;
+}
+
+/**
+ * An Individual Purchase: records the Purchase, creates the buyer's
+ * Enrollment and returns the Notifications it produces. A Lapsed Student gets
+ * a new Enrollment, so it counts as a new one.
+ */
+export function purchaseCourse(
+  db: Db,
+  userId: number,
+  courseId: number,
+  amountPaid: number,
+  country: string | null
+): PurchaseCourseResult {
+  return db.transaction((tx): PurchaseCourseResult => {
+    if (findEnrollment(tx, userId, courseId)) {
+      return { ok: false, error: ALREADY_ENROLLED };
+    }
+
+    const purchase = tx
+      .insert(purchases)
+      .values({ userId, courseId, amountPaid, country })
+      .returning()
+      .get();
+    const enrollment = tx
+      .insert(enrollments)
+      .values({ userId, courseId })
+      .returning()
+      .get();
+
+    const notifications = [
+      newEnrollmentNotification(
+        tx,
+        enrollment,
+        EnrollmentSource.IndividualPurchase
+      ),
+    ].filter(isNotification);
+
+    return { ok: true, purchase, enrollment, notifications };
+  });
+}
+
+/** The team this user is Team Admin of, created on their first Team Licence. */
+function getOrCreateTeamForAdmin(db: Queryable, userId: number): Team {
+  const membership = db
+    .select({ teamId: teamMembers.teamId })
+    .from(teamMembers)
+    .where(
+      and(
+        eq(teamMembers.userId, userId),
+        eq(teamMembers.role, TeamMemberRole.Admin)
+      )
+    )
+    .get();
+  const existing = membership
+    ? db.select().from(teams).where(eq(teams.id, membership.teamId)).get()
+    : undefined;
+  if (existing) return existing;
+
+  const team = db.insert(teams).values({}).returning().get();
+  db.insert(teamMembers)
+    .values({ teamId: team.id, userId, role: TeamMemberRole.Admin })
+    .run();
+  return team;
+}
+
+/**
+ * A Team Licence: records the Purchase and grants its Seats. The buyer isn't
+ * enrolled, so nobody is notified.
+ */
+export function purchaseTeamLicence(
+  db: Db,
+  userId: number,
+  courseId: number,
+  amountPaid: number,
+  country: string | null,
+  seatCount: number
+): PurchaseTeamLicenceResult {
+  return db.transaction((tx): PurchaseTeamLicenceResult => {
+    const purchase = tx
+      .insert(purchases)
+      .values({ userId, courseId, amountPaid, country })
+      .returning()
+      .get();
+    const team = getOrCreateTeamForAdmin(tx, userId);
+    const seats = Array.from({ length: seatCount }, () =>
+      tx
+        .insert(coupons)
+        .values({
+          teamId: team.id,
+          courseId,
+          code: crypto.randomBytes(REDEEM_CODE_BYTES).toString("base64url"),
+          purchaseId: purchase.id,
+        })
+        .returning()
+        .get()
+    );
+
+    return { purchase, team, seats, notifications: [] };
   });
 }

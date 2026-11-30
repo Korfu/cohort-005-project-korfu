@@ -76,6 +76,10 @@ const ROW_COPY: Partial<Record<NotificationWorkflow, RowCopy>> = {
     icon: FeedRowIcon.SeatClaimed,
     action: "claimed a Seat on",
   },
+  [NotificationWorkflow.NewEnrollment]: {
+    icon: FeedRowIcon.NewEnrollment,
+    action: "enrolled in",
+  },
 };
 
 const UNKNOWN_ACTOR = "Someone";

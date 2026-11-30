@@ -1,0 +1,22 @@
+{
+  "name": "New Enrollment",
+  "description": "A Student got an Enrollment on a course, from an Individual Purchase or a Claimed Seat (a Lapsed Student enrolling again counts). Sent to the course's Instructor. Off by default: the environment-wide default preference set turns the enrollments category off.",
+  "categories": [
+    "enrollments"
+  ],
+  "steps": [
+    {
+      "ref": "in_app_feed_1",
+      "type": "channel",
+      "channel_key": "knock",
+      "template": {
+        "markdown_body": "**{{ actorName }}** enrolled in **{{ subjectTitle }}**: {{ detail }}",
+        "action_url": "{{ url }}"
+      },
+      "channel_type": "in_app_feed"
+    }
+  ],
+  "settings": {
+    "override_recipient_preferences": false
+  }
+}

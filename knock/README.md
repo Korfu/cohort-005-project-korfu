@@ -22,6 +22,7 @@ the step's template is only a fallback for Knock's own message log.
 | `refund-request-declined` | `refund-decisions` | **yes** |
 | `refund-request-opened` | `open-refund-requests` | yes |
 | `seat-claimed` | `seat-claims` | no |
+| `new-enrollment` | `enrollments` | no (off by default, see Preferences) |
 
 ## Pushing the files to Knock (human step)
 
@@ -62,13 +63,36 @@ preference set on the server (`app/lib/notification-preferences.server.ts`),
 one `in_app_feed` switch per category. A category with no stored value is
 shown with `DEFAULT_CATEGORY_PREFERENCES` from
 `app/lib/notification-preferences.ts`: every category on except
-`enrollments`. Knock must use the same defaults (human step, dashboard only):
+`enrollments`. Knock must use the same defaults. Nothing is written per user.
 
-1. In each environment, open Preferences → Defaults and set every category on
-   except `enrollments`, which is off. Commit, then promote to Production.
-2. Check by hand that a DevUI Instructor who never saved the card sees
-   Enrollments off, and that saving the card shows up in Knock under
-   recipient `cadence-<id>`.
+The environment-wide default preference set (Preferences → Defaults, set
+`default`) is:
+
+```json
+{ "categories": { "enrollments": false } }
+```
+
+Every category not listed is on. This is what makes `new-enrollment` off by
+default: an Instructor gets nothing until they opt in.
+
+| Environment | Default preference set |
+|---|---|
+| Development | **Done** (`enrollments` off) |
+| Production | **Human step**: set it in the dashboard, then commit |
+
+The CLI can't push this set, so it's dashboard only:
+
+1. In Production, open Preferences → Defaults and turn the `enrollments`
+   category off, leaving every other category on. Commit.
+2. Check by hand in Development that an Instructor with default preferences
+   gets nothing when a Student buys their course or claims a Seat on it.
+3. Opt that Instructor in (the settings page's Notifications card, or
+   `PUT /v1/users/cadence-<id>/preferences/default` with
+   `{"categories":{"enrollments":{"channel_types":{"in_app_feed":true}}}}`),
+   then enrol another Student. The next Enrollment must arrive in their feed.
+4. Check that a DevUI Instructor who never saved the card sees Enrollments
+   off, and that saving the card shows up in Knock under recipient
+   `cadence-<id>`.
 
 ## Environment variables
 
