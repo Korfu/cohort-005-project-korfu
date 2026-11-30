@@ -1,14 +1,17 @@
-import { Knock, NotFoundError } from "@knocklabs/node";
+import { NotFoundError, type Knock } from "@knocklabs/node";
 import { eq } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import * as schema from "~/db/schema";
+import { data } from "react-router";
+import type { Db } from "~/db/types";
 import { coupons, purchases, users } from "~/db/schema";
 import {
   DEFAULT_CATEGORY_PREFERENCES,
   isLockedCategory,
   LOCKED_CATEGORY_EXPLANATION,
+  PreferencesViewStatus,
   visibleCategories,
 } from "~/lib/notification-preferences";
+import { HttpStatus } from "~/lib/http";
+import { knockClient } from "~/lib/knock.server";
 import { knockUserId, NotificationCategory } from "~/lib/notifications";
 
 // ─── Reading and writing Notification preferences ───
@@ -16,8 +19,6 @@ import { knockUserId, NotificationCategory } from "~/lib/notifications";
 // server through a PreferenceStore, so the browser never writes preferences.
 // Without KNOCK_API_KEY (local runs without keys, tests) an in-memory store
 // stands in, the way the recording notifier does for sending.
-
-type Db = BetterSQLite3Database<typeof schema>;
 
 /** A stored on/off value per category. A missing category uses the default. */
 export type CategoryPreferences = Partial<Record<NotificationCategory, boolean>>;
@@ -111,8 +112,8 @@ export function memoryPreferenceStore(): PreferenceStore {
 let localStore: PreferenceStore | undefined;
 
 export function defaultPreferenceStore(): PreferenceStore {
-  const apiKey = process.env.KNOCK_API_KEY;
-  if (apiKey) return knockPreferenceStore(new Knock({ apiKey }));
+  const knock = knockClient();
+  if (knock) return knockPreferenceStore(knock);
   localStore ??= memoryPreferenceStore();
   return localStore;
 }
@@ -146,8 +147,8 @@ export type NotificationSwitch = {
 };
 
 export type NotificationPreferencesView =
-  | { status: "ok"; switches: NotificationSwitch[] }
-  | { status: "unavailable" };
+  | { status: PreferencesViewStatus.Ok; switches: NotificationSwitch[] }
+  | { status: PreferencesViewStatus.Unavailable };
 
 /**
  * The Notifications card for a person: one switch per category that can reach
@@ -166,11 +167,11 @@ export async function loadNotificationPreferences(
     stored = await store.read(userId);
   } catch (error) {
     console.error("Notification preferences unavailable", { userId, error });
-    return { status: "unavailable" };
+    return { status: PreferencesViewStatus.Unavailable };
   }
 
   return {
-    status: "ok",
+    status: PreferencesViewStatus.Ok,
     switches: categories.map((category) => {
       const locked = isLockedCategory(category);
       return {
@@ -183,43 +184,46 @@ export async function loadNotificationPreferences(
   };
 }
 
-export type SaveResult =
-  | { ok: true }
-  | { ok: false; status: 403 | 503; error: string };
+const CATEGORY_UNREACHABLE = "That kind of Notification can't reach you.";
+const SAVE_UNAVAILABLE =
+  "Couldn't save your Notification settings. Try again later.";
+
+/**
+ * Knock couldn't store the preferences. Nothing about the request was wrong,
+ * so the settings page reports it on the card instead of failing the page.
+ */
+export class NotificationPreferencesUnavailableError extends Error {
+  constructor(options?: ErrorOptions) {
+    super(SAVE_UNAVAILABLE, options);
+    this.name = "NotificationPreferencesUnavailableError";
+  }
+}
 
 /**
  * Saves the person's switches. Only categories that can reach them and aren't
- * locked can be written; anything else refuses the whole request.
+ * locked can be written; anything else throws a 403 response and writes
+ * nothing. Throws NotificationPreferencesUnavailableError when Knock fails.
  */
 export async function saveNotificationPreferences(
   db: Db,
   store: PreferenceStore,
   userId: number,
   choices: CategoryPreferences
-): Promise<SaveResult> {
+): Promise<void> {
   const visible = new Set(categoriesFor(db, userId));
   const submitted = Object.keys(choices).filter(isNotificationCategory);
 
   if (submitted.some(isLockedCategory)) {
-    return { ok: false, status: 403, error: LOCKED_CATEGORY_EXPLANATION };
+    throw data(LOCKED_CATEGORY_EXPLANATION, { status: HttpStatus.Forbidden });
   }
   if (submitted.some((category) => !visible.has(category))) {
-    return {
-      ok: false,
-      status: 403,
-      error: "That kind of Notification can't reach you.",
-    };
+    throw data(CATEGORY_UNREACHABLE, { status: HttpStatus.Forbidden });
   }
 
   try {
     await store.write(userId, choices);
   } catch (error) {
     console.error("Saving notification preferences failed", { userId, error });
-    return {
-      ok: false,
-      status: 503,
-      error: "Couldn't save your Notification settings. Try again later.",
-    };
+    throw new NotificationPreferencesUnavailableError({ cause: error });
   }
-  return { ok: true };
 }

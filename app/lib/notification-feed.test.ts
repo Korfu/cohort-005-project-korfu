@@ -31,7 +31,7 @@ describe("toFeedRow", () => {
       id: "msg_1",
       icon: FeedRowIcon.DiscussionReply,
       actor: "Bea Replier",
-      action: "replied to your question in",
+      action: "replied to your Discussion Question in",
       subject: "Intro to Hooks",
       detail: "Try useEffect with a cleanup.",
       url: "/courses/react/lessons/7",
@@ -58,7 +58,7 @@ describe("toFeedRow", () => {
       id: "msg_1",
       icon: FeedRowIcon.DiscussionQuestion,
       actor: "Sam Student",
-      action: "asked a question in",
+      action: "asked a Discussion Question in",
       subject: "Closures",
       detail: "What is a closure?",
       url: "/courses/js/lessons/3",
@@ -85,7 +85,7 @@ describe("toFeedRow", () => {
       id: "msg_1",
       icon: FeedRowIcon.OpenRefundRequest,
       actor: "Sam Buyer",
-      action: "asked for a refund on",
+      action: "raised a Refund Request for",
       subject: "React Basics",
       detail: "$79.00 · Too basic for me.",
       url: "/admin/refunds",
@@ -210,7 +210,7 @@ describe("toFeedRow for Refund Request decisions", () => {
     expect(row).toMatchObject({
       icon: FeedRowIcon.RefundApproved,
       actor: "Pat Admin",
-      action: "approved your refund request for",
+      action: "approved your Refund Request for",
       subject: "Test Course",
       detail: "Sorry it wasn't a fit.",
       url: "/settings",
@@ -241,9 +241,9 @@ describe("toFeedRow for Refund Request decisions", () => {
     expect(row).toMatchObject({
       icon: FeedRowIcon.RefundDeclined,
       actor: "Pat Admin",
-      action: "declined your refund request for",
+      action: "declined your Refund Request for",
       subject: "Test Course",
-      detail: "You finished the course. You can raise a new refund request.",
+      detail: "You finished the course. You can raise a new Refund Request.",
       url: "/settings",
     });
   });

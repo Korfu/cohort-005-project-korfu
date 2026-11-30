@@ -1,7 +1,6 @@
 import crypto from "crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
-import * as schema from "~/db/schema";
+import type { Db, Queryable } from "~/db/types";
 import {
   coupons,
   courses,
@@ -24,10 +23,6 @@ import { getSeatAvailability } from "~/lib/refunds.server";
 //
 // Each function does its inserts and returns the Notifications the event
 // produces. The route sends them with `sendNotifications` once it returns.
-
-export type Db = BetterSQLite3Database<typeof schema>;
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
-type Queryable = Db | Tx;
 
 type Enrollment = typeof enrollments.$inferSelect;
 type Seat = typeof coupons.$inferSelect;

@@ -61,6 +61,12 @@ export function visibleCategories(
   }
 }
 
+/** Whether the Notifications card could read the person's preferences. */
+export enum PreferencesViewStatus {
+  Ok = "ok",
+  Unavailable = "unavailable",
+}
+
 /** The switch label and help line for each category on the card. */
 export const CATEGORY_COPY: Record<
   NotificationCategory,

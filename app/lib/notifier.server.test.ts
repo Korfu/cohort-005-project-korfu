@@ -6,6 +6,9 @@ import {
   type Notifier,
 } from "./notifier.server";
 
+const knockClient = vi.hoisted(() => vi.fn());
+vi.mock("~/lib/knock.server", () => ({ knockClient }));
+
 function reply(commentId: number): Notification {
   return {
     workflow: NotificationWorkflow.DiscussionReply,
@@ -70,5 +73,19 @@ describe("sendNotifications", () => {
     await sendNotifications([reply(1), reply(2)], flaky);
 
     expect(recorder.sent).toEqual([reply(2)]);
+  });
+
+  it("never throws, even when the default notifier can't be built", async () => {
+    knockClient.mockImplementation(() => {
+      throw new Error("Bad Knock key");
+    });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(sendNotifications([reply(5)])).resolves.toBeUndefined();
+
+    expect(error).toHaveBeenCalledWith(
+      "Notifier unavailable",
+      expect.objectContaining({ idempotencyKeys: ["discussion-reply:5"] })
+    );
   });
 });

@@ -1,4 +1,5 @@
-import { Knock, signUserToken } from "@knocklabs/node";
+import { signUserToken } from "@knocklabs/node";
+import { knockClient } from "~/lib/knock.server";
 import { knockUserId } from "~/lib/notifications";
 
 // ─── The browser's Knock session ───
@@ -63,12 +64,12 @@ const identified = new Map<number, string>();
 
 /** Best effort and not awaited: the page never waits on Knock. */
 function identifyRecipient(user: SessionUser): void {
-  const apiKey = process.env.KNOCK_API_KEY;
+  const knock = knockClient();
   const fingerprint = `${user.name}\n${user.email}`;
-  if (!apiKey || identified.get(user.id) === fingerprint) return;
+  if (!knock || identified.get(user.id) === fingerprint) return;
 
   identified.set(user.id, fingerprint);
-  new Knock({ apiKey }).users
+  knock.users
     .update(knockUserId(user.id), { name: user.name, email: user.email })
     .catch((error: unknown) => {
       identified.delete(user.id);

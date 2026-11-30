@@ -53,24 +53,24 @@ type RowCopy = {
 const ROW_COPY: Partial<Record<NotificationWorkflow, RowCopy>> = {
   [NotificationWorkflow.RefundRequestOpened]: {
     icon: FeedRowIcon.OpenRefundRequest,
-    action: "asked for a refund on",
+    action: "raised a Refund Request for",
   },
   [NotificationWorkflow.RefundRequestApproved]: {
     icon: FeedRowIcon.RefundApproved,
-    action: "approved your refund request for",
+    action: "approved your Refund Request for",
   },
   [NotificationWorkflow.RefundRequestDeclined]: {
     icon: FeedRowIcon.RefundDeclined,
-    action: "declined your refund request for",
-    detailSuffix: "You can raise a new refund request.",
+    action: "declined your Refund Request for",
+    detailSuffix: "You can raise a new Refund Request.",
   },
   [NotificationWorkflow.DiscussionReply]: {
     icon: FeedRowIcon.DiscussionReply,
-    action: "replied to your question in",
+    action: "replied to your Discussion Question in",
   },
   [NotificationWorkflow.DiscussionQuestion]: {
     icon: FeedRowIcon.DiscussionQuestion,
-    action: "asked a question in",
+    action: "asked a Discussion Question in",
   },
   [NotificationWorkflow.SeatClaimed]: {
     icon: FeedRowIcon.SeatClaimed,

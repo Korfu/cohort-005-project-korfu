@@ -1,10 +1,13 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
+import { HttpStatus } from "~/lib/http";
 import { createTestDb, seedBaseData } from "~/test/setup";
 import * as schema from "~/db/schema";
 import { UserRole } from "~/db/schema";
 import { NotificationCategory } from "~/lib/notifications";
+import { PreferencesViewStatus } from "~/lib/notification-preferences";
 import {
   categoryPreferencesFromKnock,
+  NotificationPreferencesUnavailableError,
   loadNotificationPreferences,
   memoryPreferenceStore,
   ownsTeamLicence,
@@ -37,6 +40,10 @@ beforeEach(() => {
     .returning()
     .get();
   store = memoryPreferenceStore();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 function buySeats(userId: number, seats: number) {
@@ -85,7 +92,7 @@ describe("loadNotificationPreferences", () => {
     const view = await loadNotificationPreferences(db, store, base.user.id);
 
     expect(view).toEqual({
-      status: "ok",
+      status: PreferencesViewStatus.Ok,
       switches: [
         { category: NotificationCategory.RefundDecisions, enabled: true, locked: true },
         { category: NotificationCategory.DiscussionReplies, enabled: true, locked: false },
@@ -98,7 +105,7 @@ describe("loadNotificationPreferences", () => {
 
     const view = await loadNotificationPreferences(db, store, base.user.id);
 
-    expect(view.status === "ok" && view.switches.map((s) => s.category)).toEqual([
+    expect(view.status === PreferencesViewStatus.Ok && view.switches.map((s) => s.category)).toEqual([
       NotificationCategory.RefundDecisions,
       NotificationCategory.SeatClaims,
       NotificationCategory.DiscussionReplies,
@@ -109,7 +116,7 @@ describe("loadNotificationPreferences", () => {
     const view = await loadNotificationPreferences(db, store, base.instructor.id);
 
     expect(view).toEqual({
-      status: "ok",
+      status: PreferencesViewStatus.Ok,
       switches: [
         { category: NotificationCategory.Enrollments, enabled: false, locked: false },
         { category: NotificationCategory.DiscussionQuestions, enabled: true, locked: false },
@@ -126,7 +133,7 @@ describe("loadNotificationPreferences", () => {
     const view = await loadNotificationPreferences(db, store, platformAdmin.id);
 
     expect(view).toEqual({
-      status: "ok",
+      status: PreferencesViewStatus.Ok,
       switches: [
         { category: NotificationCategory.OpenRefundRequests, enabled: true, locked: true },
         { category: NotificationCategory.DiscussionReplies, enabled: true, locked: false },
@@ -137,22 +144,21 @@ describe("loadNotificationPreferences", () => {
   it("reports the preferences as unavailable when Knock can't be reached", async () => {
     const view = await loadNotificationPreferences(db, unreachableStore, base.user.id);
 
-    expect(view).toEqual({ status: "unavailable" });
+    expect(view).toEqual({ status: PreferencesViewStatus.Unavailable });
   });
 });
 
 describe("saveNotificationPreferences", () => {
   it("persists a mutable switch, and the next load shows it", async () => {
-    const result = await saveNotificationPreferences(db, store, base.instructor.id, {
+    await saveNotificationPreferences(db, store, base.instructor.id, {
       [NotificationCategory.Enrollments]: true,
       [NotificationCategory.DiscussionQuestions]: false,
       [NotificationCategory.DiscussionReplies]: true,
     });
 
-    expect(result).toEqual({ ok: true });
     const view = await loadNotificationPreferences(db, store, base.instructor.id);
     expect(view).toEqual({
-      status: "ok",
+      status: PreferencesViewStatus.Ok,
       switches: [
         { category: NotificationCategory.Enrollments, enabled: true, locked: false },
         { category: NotificationCategory.DiscussionQuestions, enabled: false, locked: false },
@@ -162,34 +168,35 @@ describe("saveNotificationPreferences", () => {
   });
 
   it("refuses a write to a locked refund category and writes nothing", async () => {
-    const result = await saveNotificationPreferences(db, store, base.user.id, {
+    const refusal = await saveNotificationPreferences(db, store, base.user.id, {
       [NotificationCategory.RefundDecisions]: false,
       [NotificationCategory.DiscussionReplies]: false,
-    });
+    }).catch((error: unknown) => error);
 
-    expect(result).toEqual({
-      ok: false,
-      status: 403,
-      error: "Refund updates are always sent.",
+    expect(refusal).toMatchObject({
+      data: "Refund updates are always sent.",
+      init: { status: HttpStatus.Forbidden },
     });
     expect(await store.read(base.user.id)).toEqual({});
   });
 
   it("refuses a write to a category that can't reach the person", async () => {
-    const result = await saveNotificationPreferences(db, store, base.user.id, {
+    const refusal = await saveNotificationPreferences(db, store, base.user.id, {
       [NotificationCategory.Enrollments]: true,
-    });
+    }).catch((error: unknown) => error);
 
-    expect(result).toMatchObject({ ok: false, status: 403 });
+    expect(refusal).toMatchObject({ init: { status: HttpStatus.Forbidden } });
     expect(await store.read(base.user.id)).toEqual({});
   });
 
-  it("reports a failure when Knock can't be reached", async () => {
-    const result = await saveNotificationPreferences(db, unreachableStore, base.user.id, {
-      [NotificationCategory.DiscussionReplies]: false,
-    });
+  it("throws an unavailable error when Knock can't be reached", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
 
-    expect(result).toMatchObject({ ok: false, status: 503 });
+    await expect(
+      saveNotificationPreferences(db, unreachableStore, base.user.id, {
+        [NotificationCategory.DiscussionReplies]: false,
+      })
+    ).rejects.toBeInstanceOf(NotificationPreferencesUnavailableError);
   });
 });
 

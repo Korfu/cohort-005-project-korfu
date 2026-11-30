@@ -21,10 +21,13 @@ import { NotificationCategory } from "~/lib/notifications";
 import {
   CATEGORY_COPY,
   LOCKED_CATEGORY_EXPLANATION,
+  PreferencesViewStatus,
 } from "~/lib/notification-preferences";
+import { HttpStatus } from "~/lib/http";
 import {
   defaultPreferenceStore,
   loadNotificationPreferences,
+  NotificationPreferencesUnavailableError,
   saveNotificationPreferences,
   type CategoryPreferences,
   type NotificationPreferencesView,
@@ -43,6 +46,14 @@ enum SwitchValue {
 
 const switchField = z.nativeEnum(SwitchValue).optional();
 
+/** One optional switch field per Notification category. */
+const switchFields = Object.fromEntries(
+  Object.values(NotificationCategory).map((category) => [category, switchField])
+) as Record<NotificationCategory, typeof switchField>;
+
+/** What a failed Notifications save returns for its card to show. */
+type NotificationsActionError = { errors: { notifications: string } };
+
 const settingsSchema = z.discriminatedUnion("intent", [
   z.object({
     intent: z.literal(SettingsIntent.UpdateProfile),
@@ -51,12 +62,7 @@ const settingsSchema = z.discriminatedUnion("intent", [
   }),
   z.object({
     intent: z.literal(SettingsIntent.UpdateNotifications),
-    [NotificationCategory.RefundDecisions]: switchField,
-    [NotificationCategory.OpenRefundRequests]: switchField,
-    [NotificationCategory.SeatClaims]: switchField,
-    [NotificationCategory.Enrollments]: switchField,
-    [NotificationCategory.DiscussionQuestions]: switchField,
-    [NotificationCategory.DiscussionReplies]: switchField,
+    ...switchFields,
   }),
 ]);
 
@@ -72,7 +78,7 @@ export async function loader({ request }: Route.LoaderArgs) {
 
   if (!currentUserId) {
     throw data("Select a user from the DevUI panel to edit your details.", {
-      status: 401,
+      status: HttpStatus.Unauthorized,
     });
   }
 
@@ -83,7 +89,7 @@ export async function loader({ request }: Route.LoaderArgs) {
     .get();
 
   if (!currentUser) {
-    throw data("User not found.", { status: 404 });
+    throw data("User not found.", { status: HttpStatus.NotFound });
   }
 
   const refundRequests = listRefundRequestsForBuyer(db, currentUserId);
@@ -110,7 +116,7 @@ export async function action({ request }: Route.ActionArgs) {
   const currentUserId = await getCurrentUserId(request);
 
   if (!currentUserId) {
-    throw data("You must be logged in.", { status: 401 });
+    throw data("You must be logged in.", { status: HttpStatus.Unauthorized });
   }
 
   const currentUser = db
@@ -119,14 +125,14 @@ export async function action({ request }: Route.ActionArgs) {
     .where(eq(users.id, currentUserId))
     .get();
   if (!currentUser) {
-    throw data("User not found.", { status: 404 });
+    throw data("User not found.", { status: HttpStatus.NotFound });
   }
 
   const formData = await request.formData();
   const parsed = parseFormData(formData, settingsSchema);
 
   if (!parsed.success) {
-    return data({ errors: parsed.errors }, { status: 400 });
+    return data({ errors: parsed.errors }, { status: HttpStatus.BadRequest });
   }
 
   if (parsed.data.intent === SettingsIntent.UpdateNotifications) {
@@ -137,19 +143,20 @@ export async function action({ request }: Route.ActionArgs) {
       if (value !== undefined) choices[category] = value === SwitchValue.On;
     }
 
-    const result = await saveNotificationPreferences(
-      db,
-      defaultPreferenceStore(),
-      currentUser.id,
-      choices
-    );
-    if (!result.ok && result.status === 403) {
-      throw data(result.error, { status: result.status });
-    }
-    if (!result.ok) {
-      return data(
-        { errors: { notifications: result.error } },
-        { status: result.status }
+    try {
+      await saveNotificationPreferences(
+        db,
+        defaultPreferenceStore(),
+        currentUser.id,
+        choices
+      );
+    } catch (error) {
+      // Refusals are thrown responses and fail the request. Knock being down
+      // is not the person's fault: the card reports it, the page stays usable.
+      if (!(error instanceof NotificationPreferencesUnavailableError)) throw error;
+      return data<NotificationsActionError>(
+        { errors: { notifications: error.message } },
+        { status: HttpStatus.ServiceUnavailable }
       );
     }
     return { success: true };
@@ -320,16 +327,15 @@ function NotificationsCard({
 }: {
   preferences: NotificationPreferencesView;
 }) {
-  const fetcher = useFetcher();
+  const fetcher = useFetcher<typeof action>();
 
   useEffect(() => {
-    if (fetcher.state === "idle" && fetcher.data?.success) {
+    if (fetcher.state !== "idle" || !fetcher.data) return;
+    if ("success" in fetcher.data) {
       toast.success("Notification settings saved.");
     }
-    if (fetcher.state === "idle" && fetcher.data?.errors) {
-      const firstError = Object.values(fetcher.data.errors)[0] as
-        | string
-        | undefined;
+    if ("errors" in fetcher.data) {
+      const firstError = Object.values(fetcher.data.errors)[0];
       if (firstError) toast.error(firstError);
     }
   }, [fetcher.state, fetcher.data]);
@@ -343,7 +349,7 @@ function NotificationsCard({
         </p>
       </CardHeader>
       <CardContent>
-        {preferences.status === "unavailable" ? (
+        {preferences.status === PreferencesViewStatus.Unavailable ? (
           <p role="alert" className="text-sm text-destructive">
             We couldn't load your Notification settings. Try again later.
           </p>
@@ -427,13 +433,13 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
   let message = "An unexpected error occurred.";
 
   if (isRouteErrorResponse(error)) {
-    if (error.status === 401) {
+    if (error.status === HttpStatus.Unauthorized) {
       title = "Sign in required";
       message =
         typeof error.data === "string"
           ? error.data
           : "Please select a user from the DevUI panel.";
-    } else if (error.status === 404) {
+    } else if (error.status === HttpStatus.NotFound) {
       title = "User not found";
       message =
         typeof error.data === "string" ? error.data : "User not found.";
