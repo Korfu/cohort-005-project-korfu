@@ -721,8 +721,6 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     ? await renderThread(getLessonThread(lessonId))
     : [];
 
-  // The Student's own Bookmark and Note for this Lesson. Both belong to one
-  // Student, so a signed-out visitor gets neither.
   const bookmarked = currentUserId
     ? isBookmarked(db, currentUserId, lessonId)
     : false;
@@ -921,9 +919,6 @@ export async function action({ params, request }: Route.ActionArgs) {
     }
   }
 
-  // Bookmarks and Notes take the same content-access check as the comment
-  // intents, and the Lesson must belong to this course — loader guards don't
-  // protect actions.
   if (intent === "toggle-bookmark" || intent === "save-note") {
     await requireContentAccess(request, course.id);
     requireLessonInCourse(lessonId, course.id);
@@ -1186,7 +1181,6 @@ export default function LessonViewer({ loaderData }: Route.ComponentProps) {
             />
           )}
 
-          {/* Note, under the video so the Student can write while watching */}
           {canViewContent && currentUserId && <LessonNote note={note} />}
 
           {/* Lesson Content */}
@@ -1330,8 +1324,6 @@ function BookmarkToggle({ bookmarked }: { bookmarked: boolean }) {
   const fetcher = useFetcher<{ ok: boolean }>();
   const isSaving = fetcher.state !== "idle";
 
-  // The label follows the loader, so the button stays disabled until the
-  // server has answered and the loader has run again.
   return (
     <fetcher.Form method="post">
       <input type="hidden" name="intent" value="toggle-bookmark" />
@@ -1362,7 +1354,6 @@ function LessonNote({ note }: { note: LessonNoteView | null }) {
 
         <fetcher.Form method="post" className="space-y-3">
           <input type="hidden" name="intent" value="save-note" />
-          {/* Plain text: a Note is never rendered as Markdown. */}
           <Textarea
             name="body"
             rows={6}

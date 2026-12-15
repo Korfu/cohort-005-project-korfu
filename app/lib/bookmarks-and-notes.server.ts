@@ -4,15 +4,6 @@ import * as schema from "~/db/schema";
 import { bookmarks, courses, lessons, modules, notes } from "~/db/schema";
 import { MAX_NOTE_LENGTH, NOTE_TOO_LONG_ERROR } from "~/lib/notes";
 
-// ─── Bookmarks and Notes ───
-// A Student's own Bookmark and Note on a Lesson, one of each per Student per
-// Lesson. Both are private to the Student: nothing here reads another
-// Student's rows. See GLOSSARY.md for the language.
-//
-// Every function takes the database first, so tests can hand in an in-memory
-// one. Callers check content access before calling in, with the same check
-// the Lesson's discussion uses.
-
 export type Db = BetterSQLite3Database<typeof schema>;
 
 export type Note = typeof notes.$inferSelect;
@@ -39,7 +30,6 @@ export function isBookmarked(db: Db, studentId: number, lessonId: number) {
   return !!findBookmark(db, studentId, lessonId);
 }
 
-/** Adds the Bookmark if there is none, removes it if there is one. Returns whether the Lesson is now bookmarked. */
 export function toggleBookmark(
   db: Db,
   studentId: number,
@@ -75,11 +65,6 @@ export function getNote(
 export type SaveNoteResult =
   { ok: true; note: Note } | { ok: false; error: string };
 
-/**
- * Creates the Student's Note, or replaces its body and moves `updatedAt` on.
- * The body is trimmed; an empty or over-long body is refused and the existing
- * Note is left as it was.
- */
 export function saveNote(
   db: Db,
   studentId: number,
@@ -114,7 +99,6 @@ export function saveNote(
   return { ok: true, note };
 }
 
-/** The Student's Bookmarks, newest first, with the course and module each Lesson sits in. */
 export function listBookmarks(db: Db, studentId: number) {
   return db
     .select({
@@ -131,7 +115,6 @@ export function listBookmarks(db: Db, studentId: number) {
     .all();
 }
 
-/** The Student's Notes, most recently edited first, with the course and module each Lesson sits in. */
 export function listNotes(db: Db, studentId: number) {
   return db
     .select({

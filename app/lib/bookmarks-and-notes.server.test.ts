@@ -13,8 +13,8 @@ import { MAX_NOTE_LENGTH } from "./notes";
 
 type TestDb = ReturnType<typeof createTestDb>;
 
-const EARLIER = new Date(2026, 9, 6, 12, 0, 0);
-const LATER = new Date(2026, 9, 7, 12, 0, 0);
+const EARLIER = new Date(2026, 9, 6, 12);
+const LATER = new Date(2026, 9, 7, 12);
 
 let db: TestDb;
 let base: ReturnType<typeof seedBaseData>;
